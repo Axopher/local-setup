@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "PLG Local Stack",
-    "description": "Hits every entry point in the local PLG stack:\n- backend-api (Flask :5000) — the real entry point the FE uses\n- ai-bom / ai-fmt / etl-service / admin-api — direct shortcuts for testing each lambda in isolation\n\nImport this collection in Postman, set the `session_id` collection variable if you want to test under a different user, then run the requests in order.",
+    "name": "PLX Local Stack",
+    "description": "Hits every entry point in the local PLX stack:\n- backend-api (Flask :5000) — the real entry point the FE uses\n- ai-bom / ai-fmt / etl-service / admin-api — direct shortcuts for testing each lambda in isolation\n\nImport this collection in Postman, set the `session_id` collection variable if you want to test under a different user, then run the requests in order.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -41,7 +41,7 @@
           }
         },
         {
-          "name": "POST /plg — upload BOM (CSV)",
+          "name": "POST /plx — upload BOM (CSV)",
           "event": [
             {
               "listen": "test",
@@ -70,21 +70,21 @@
                 {"key": "user_data_type", "value": "1", "type": "text", "description": "1=iCAD, 2=SolidWorks"}
               ]
             },
-            "url": {"raw": "{{backend_url}}/plg", "host": ["{{backend_url}}"], "path": ["plg"]},
+            "url": {"raw": "{{backend_url}}/plx", "host": ["{{backend_url}}"], "path": ["plx"]},
             "description": "Pick a CSV in the 'files' field. After upload, the response contains a trackingId — the test script saves it to {{tracking_id}} for the next request."
           }
         },
         {
-          "name": "GET /plg?trackingId=... — check analysis result",
+          "name": "GET /plx?trackingId=... — check analysis result",
           "request": {
             "method": "GET",
             "header": [
               {"key": "X-Auth-Session-Id", "value": "{{session_id}}"}
             ],
             "url": {
-              "raw": "{{backend_url}}/plg?trackingId={{tracking_id}}",
+              "raw": "{{backend_url}}/plx?trackingId={{tracking_id}}",
               "host": ["{{backend_url}}"],
-              "path": ["plg"],
+              "path": ["plx"],
               "query": [{"key": "trackingId", "value": "{{tracking_id}}"}]
             },
             "description": "Poll this after uploading. Returns 202 while ai-bom is still processing; 200 + result when done."
@@ -109,10 +109,10 @@
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"stage\": \"local\",\n  \"bucket_name\": \"plg-uploads-local\",\n  \"object_key\": \"local/TEST_USER/sample.csv\",\n  \"file_name\": \"sample.csv\",\n  \"customer_code\": \"TEST\",\n  \"user_code\": \"USER\",\n  \"tracking_id\": \"smoke-001\",\n  \"user_data_type\": 1\n}"
+              "raw": "{\n  \"stage\": \"local\",\n  \"bucket_name\": \"plx-uploads-local\",\n  \"object_key\": \"local/TEST_USER/sample.csv\",\n  \"file_name\": \"sample.csv\",\n  \"customer_code\": \"TEST\",\n  \"user_code\": \"USER\",\n  \"tracking_id\": \"smoke-001\",\n  \"user_data_type\": 1\n}"
             },
             "url": {"raw": "{{ai_bom_url}}/lambda-invoke", "host": ["{{ai_bom_url}}"], "path": ["lambda-invoke"]},
-            "description": "Skips backend-api entirely. Pre-condition: an object at s3://plg-uploads-local/local/TEST_USER/sample.csv (drop one via `make awslocal cmd='s3 cp ...'`)."
+            "description": "Skips backend-api entirely. Pre-condition: an object at s3://plx-uploads-local/local/TEST_USER/sample.csv (drop one via `make awslocal cmd='s3 cp ...'`)."
           }
         }
       ]
@@ -134,7 +134,7 @@
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"import_s3_bucket\": \"plg-uploads-local\",\n  \"import_s3_key\": \"local/custom/sample.xlsx\",\n  \"export_s3_bucket\": \"plg-analysis-local\",\n  \"export_s3_key\": \"local/custom/sample.json\"\n}"
+              "raw": "{\n  \"import_s3_bucket\": \"plx-uploads-local\",\n  \"import_s3_key\": \"local/custom/sample.xlsx\",\n  \"export_s3_bucket\": \"plx-analysis-local\",\n  \"export_s3_key\": \"local/custom/sample.json\"\n}"
             },
             "url": {"raw": "{{ai_fmt_url}}/lambda-invoke", "host": ["{{ai_fmt_url}}"], "path": ["lambda-invoke"]}
           }
@@ -167,10 +167,10 @@
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"bucket_name\": \"plg-analysis-local\",\n  \"object_key\": \"local/TEST_USER/smoke-001/sample.json\"\n}"
+              "raw": "{\n  \"bucket_name\": \"plx-analysis-local\",\n  \"object_key\": \"local/TEST_USER/smoke-001/sample.json\"\n}"
             },
             "url": {"raw": "{{etl_url}}/batch-invoke", "host": ["{{etl_url}}"], "path": ["batch-invoke"]},
-            "description": "Normally triggered automatically by event-dispatcher when ai-bom uploads to plg-analysis-local. Use this to test ETL without re-running the AI step."
+            "description": "Normally triggered automatically by event-dispatcher when ai-bom uploads to plx-analysis-local. Use this to test ETL without re-running the AI step."
           }
         }
       ]

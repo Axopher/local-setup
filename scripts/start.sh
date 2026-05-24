@@ -13,5 +13,4 @@ case "$MODE" in
   *)    echo "Unknown mode: $MODE  (ai|db|api|etl|full)"; exit 1 ;;
 esac
 
-python3 "$REPO_ROOT/scripts/build_stack.py"
 "${COMPOSE[@]}" "${profiles[@]}" up -d --build

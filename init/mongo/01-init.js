@@ -1,10 +1,5 @@
-// Initial collection scaffolding for the local PLG database.
-// Runs once on first Mongo container start (via docker-entrypoint-initdb.d).
-//
-// The names below mirror the env vars consumed by ndf-plx-system-etl/src/config.py
-// and ndf-plx-system-be. Adjust as you import real seed data.
-
-const db = db.getSiblingDB('plg');
+const DB_NAME = process.env['MONGO_INITDB_DATABASE'] || 'plx';
+const db = db.getSiblingDB(DB_NAME);
 
 const collections = [
   'processed_boms',
@@ -31,4 +26,4 @@ for (const name of collections) {
 db.uploaded_files.createIndex({ tracking_id: 1 }, { unique: false });
 db.processed_boms.createIndex({ trackingId: 1 });
 
-print('[mongo-init] plg database ready');
+print(`[mongo-init] ${DB_NAME} database ready`);

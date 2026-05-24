@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# End-to-end smoke test: upload a tiny CSV, run it through ai-bom,
-# wait for the SQS->ETL pipeline to complete, then verify a Mongo row exists.
-# Exits non-zero on failure so it can be wired into CI.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 
 TRACKING_ID="smoke-$(date +%s)"
-CSV_PATH="/tmp/plg-smoke-${TRACKING_ID}.csv"
+CSV_PATH="/tmp/${APP_NAME}-smoke-${TRACKING_ID}.csv"
 S3_KEY="local/SMOKE_USER/${TRACKING_ID}.csv"
 
 cleanup() { rm -f "$CSV_PATH"; }
@@ -21,11 +19,10 @@ ok()   { printf "${G}✓${N} %s\n" "$*"; }
 warn() { printf "${Y}!${N} %s\n" "$*"; }
 fail() { printf "${R}✗${N} %s\n" "$*"; exit 1; }
 
-echo "── PLG smoke test ──"
+echo "── PLX smoke test ──"
 echo "tracking_id = $TRACKING_ID"
 echo
 
-# ── build a fake iCAD CSV ──────────────────────────────────────────────────────
 cat > "$CSV_PATH" <<'EOF'
 partNumber,quantity,description,material,supplier
 M3X10,5,Bolt,Steel,Misumi
@@ -33,27 +30,24 @@ M4X20,2,Screw,Steel,Misumi
 SHCS-M5-15,8,Socket head cap screw,Stainless,Misumi
 EOF
 
-# ── 1. verify all containers are running ──────────────────────────────────────
 echo "[1/5] Verifying containers are up..."
-for c in plg-backend-api plg-ai-bom plg-etl plg-event-dispatcher plg-localstack plg-mongo; do
+for c in "${APP_NAME}-backend-api" "${APP_NAME}-ai-bom" "${APP_NAME}-etl" "${APP_NAME}-event-dispatcher" "${APP_NAME}-localstack" "${APP_NAME}-mongo"; do
   if ! docker ps --format '{{.Names}}' | grep -q "^${c}$"; then
     fail "container $c is not running — run 'make setup' first"
   fi
 done
 ok "all containers running"
 
-# ── 2. upload the CSV into LocalStack S3 ──────────────────────────────────────
 echo "[2/5] Uploading CSV to LocalStack S3..."
-docker cp "$CSV_PATH" plg-localstack:/tmp/smoke.csv >/dev/null
-docker exec plg-localstack awslocal s3 cp /tmp/smoke.csv "s3://plg-uploads-local/${S3_KEY}" >/dev/null
-ok "s3://plg-uploads-local/${S3_KEY}"
+docker cp "$CSV_PATH" "${APP_NAME}-localstack":/tmp/smoke.csv >/dev/null
+docker exec "${APP_NAME}-localstack" awslocal s3 cp /tmp/smoke.csv "s3://${APP_NAME}-uploads-local/${S3_KEY}" >/dev/null
+ok "s3://${APP_NAME}-uploads-local/${S3_KEY}"
 
-# ── 3. invoke ai-bom directly ─────────────────────────────────────────────────
 echo "[3/5] Invoking ai-bom..."
 PAYLOAD=$(cat <<EOF
 {
   "stage": "local",
-  "bucket_name": "plg-uploads-local",
+  "bucket_name": "${APP_NAME}-uploads-local",
   "object_key": "${S3_KEY}",
   "file_name": "${TRACKING_ID}.csv",
   "customer_code": "SMOKE",
@@ -69,12 +63,11 @@ RESP=$(curl -sS -X POST http://localhost:8002/lambda-invoke \
 echo "  ai-bom response: $RESP"
 ok "ai-bom accepted the invocation"
 
-# ── 4. wait for analysis JSON in S3 ───────────────────────────────────────────
-echo "[4/5] Waiting up to 120s for analysis output in plg-analysis-local..."
+echo "[4/5] Waiting up to 120s for analysis output in ${APP_NAME}-analysis-local..."
 found=0
 for i in $(seq 1 60); do
-  if docker exec plg-localstack awslocal s3 ls "s3://plg-analysis-local/" --recursive 2>/dev/null | grep -q "$TRACKING_ID"; then
-    ok "analysis JSON present in plg-analysis-local"
+  if docker exec "${APP_NAME}-localstack" awslocal s3 ls "s3://${APP_NAME}-analysis-local/" --recursive 2>/dev/null | grep -q "$TRACKING_ID"; then
+    ok "analysis JSON present in ${APP_NAME}-analysis-local"
     found=1
     break
   fi
@@ -84,7 +77,7 @@ if [ "$found" -eq 0 ]; then
   warn "analysis output not found after 120s — diagnosing ai-bom..."
   echo ""
 
-  AIBOM_LOGS=$(docker logs plg-ai-bom --tail=40 2>&1)
+  AIBOM_LOGS=$(docker logs "${APP_NAME}-ai-bom" --tail=40 2>&1)
 
   if echo "$AIBOM_LOGS" | grep -qiE "401|unauthorized|api.?key|subscription.?key|invalid.*key|key.*invalid"; then
     warn "Azure OpenAI authentication failure detected."
@@ -110,12 +103,11 @@ if [ "$found" -eq 0 ]; then
   exit 1
 fi
 
-# ── 5. wait for ETL row in Mongo ──────────────────────────────────────────────
 echo "[5/5] Waiting up to 60s for ETL row in Mongo..."
 COUNT=0
 for i in $(seq 1 30); do
-  COUNT=$(docker exec plg-mongo mongosh --quiet \
-    "mongodb://plg:plgpass@localhost:27017/plg?authSource=admin" \
+  COUNT=$(docker exec "${APP_NAME}-mongo" mongosh --quiet \
+    "mongodb://${DB_USER}:${DB_PASS}@localhost:27017/${DB_NAME}?authSource=admin" \
     --eval "db.processed_boms.countDocuments({trackingId: '${TRACKING_ID}'})" \
     2>/dev/null | tail -1 || echo "0")
   if [[ "$COUNT" =~ ^[1-9] ]]; then

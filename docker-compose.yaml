@@ -1,0 +1,242 @@
+name: ${APP_NAME:-plx}-local
+
+x-service-defaults: &service-defaults
+  restart: unless-stopped
+  env_file:
+    - ./.env
+  profiles:
+    - default
+
+x-aws-env: &aws-env
+  AWS_ACCESS_KEY_ID: test
+  AWS_SECRET_ACCESS_KEY: test
+  AWS_DEFAULT_REGION: ap-northeast-1
+  AWS_REGION: ap-northeast-1
+  AWS_ENDPOINT_URL: http://localstack:4566
+
+x-common-health: &common-health
+  interval: 5s
+  timeout: 5s
+  retries: 20
+
+services:
+  localstack:
+    <<: *service-defaults
+    image: localstack/localstack:3.8
+    container_name: ${APP_NAME:-plx}-localstack
+    profiles:
+      - aws
+    ports:
+      - "4566:4566"
+    environment:
+      APP_NAME: ${APP_NAME:-plx}
+      SERVICES: s3,sqs,logs,events
+      DEBUG: "0"
+      PERSISTENCE: "1"
+      AWS_DEFAULT_REGION: ap-northeast-1
+      DISABLE_CORS_CHECKS: "1"
+      EAGER_SERVICE_LOADING: "1"
+    volumes:
+      - localstack-data:/var/lib/localstack
+      - ./init/localstack:/etc/localstack/init/ready.d
+    healthcheck:
+      test: ["CMD-SHELL", "awslocal s3 ls > /dev/null 2>&1"]
+      <<: *common-health
+
+  mock-webhook:
+    <<: *service-defaults
+    image: kennethreitz/httpbin
+    container_name: ${APP_NAME:-plx}-mock-webhook
+    profiles:
+      - aws
+
+  mongo:
+    <<: *service-defaults
+    image: mongo:7
+    container_name: ${APP_NAME:-plx}-mongo
+    profiles:
+      - db
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${DB_USER:-plx}
+      MONGO_INITDB_ROOT_PASSWORD: ${DB_PASS:-plxpass}
+      MONGO_INITDB_DATABASE: ${DB_NAME:-plx}
+    volumes:
+      - mongo-data:/data/db
+      - ./init/mongo:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      <<: *common-health
+
+  backend-api:
+    <<: *service-defaults
+    build:
+      context: ${BE_PATH}
+      dockerfile: Dockerfile.local
+    container_name: ${APP_NAME:-plx}-backend-api
+    profiles:
+      - api
+    ports:
+      - "5000:5000"
+    environment:
+      <<: *aws-env
+      LOCAL_ADMIN_API_BASE_URL: http://admin-api:8000
+      MONGO_URI: mongodb://${DB_USER:-plx}:${DB_PASS:-plxpass}@mongo:27017/?authSource=admin&retryWrites=false
+      DB_HOST: mongo
+      DB_PORT: "27017"
+      DB_USER: ${DB_USER:-plx}
+      DB_PASS: ${DB_PASS:-plxpass}
+      BOM_UPLOAD_S3_REGION: ap-northeast-1
+      BOM_UPLOAD_S3_BUCKET_NAME: ${APP_NAME:-plx}-uploads-local
+      BOM_UPLOAD_S3_AFTER_ANALYSIS_BUCKET_NAME: ${APP_NAME:-plx}-analysis-local
+      FORMAT_S3_BUCKET_NAME: ${APP_NAME:-plx}-format-local
+      BOM_ANALYSIS_LAMBDA_NAME: ${APP_NAME:-plx}-analysis-local
+      ETL_LAMBDA_NAME: ${APP_NAME:-plx}-etl-local
+      ADMIN_API_LAMBDA_NAME: ${APP_NAME:-plx}-admin-api-local
+      SESSION_EXPIRATION: ${SESSION_EXPIRATION:-86400}
+      TIME_OUT_ANALYSIS: ${TIME_OUT_ANALYSIS:-600}
+      TIME_OUT_ESTIMATION: ${TIME_OUT_ESTIMATION:-60}
+      LOCAL_LAMBDA_URLS: |
+        {
+          "${APP_NAME:-plx}-analysis-local": "http://ai-bom:8000/lambda-invoke",
+          "${APP_NAME:-plx}-etl-local": "http://etl-service:8000/lambda-invoke"
+        }
+    volumes:
+      - ${BE_PATH}:/var/task
+    depends_on:
+      localstack:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+
+  admin-api:
+    <<: *service-defaults
+    build:
+      context: ${ADMIN_BE_PATH}
+      dockerfile: Dockerfile.local
+    container_name: ${APP_NAME:-plx}-admin-api
+    profiles:
+      - api
+    ports:
+      - "8000:8000"
+    environment:
+      <<: *aws-env
+      ENV: local
+      MONGO_URI: mongodb://${DB_USER:-plx}:${DB_PASS:-plxpass}@mongo:27017/?authSource=admin&retryWrites=false
+      DB_HOST: mongo
+      DB_PORT: "27017"
+      DB_USER: ${DB_USER:-plx}
+      DB_PASS: ${DB_PASS:-plxpass}
+      BOM_UPLOAD_S3_BUCKET_NAME: ${APP_NAME:-plx}-uploads-local
+      BOM_UPLOAD_S3_AFTER_ANALYSIS_BUCKET_NAME: ${APP_NAME:-plx}-analysis-local
+      ETL_OUTPUT_S3_BUCKET_NAME: ${APP_NAME:-plx}-etl-output-local
+      API_LAMBDA_LOG_GROUP_NAME: /aws/lambda/${APP_NAME:-plx}-api-local
+    volumes:
+      - ${ADMIN_BE_PATH}:/src
+    depends_on:
+      localstack:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+
+  ai-bom:
+    <<: *service-defaults
+    build:
+      context: ${AI_PATH}
+      dockerfile: Dockerfile.local-bom
+    container_name: ${APP_NAME:-plx}-ai-bom
+    profiles:
+      - ai
+    ports:
+      - "8002:8000"
+    environment:
+      <<: *aws-env
+      BOM_UPLOAD_S3_AFTER_ANALYSIS_BUCKET_NAME: ${APP_NAME:-plx}-analysis-local
+      BOM_UPLOAD_S3_AFTER_ANALYSIS_BUCKET_NAME_DEV: ${APP_NAME:-plx}-analysis-local
+      SSL_CERT_FILE: /etc/ssl/certs/CatoNetworksTrustedRootCA.pem
+      REQUESTS_CA_BUNDLE: /etc/ssl/certs/CatoNetworksTrustedRootCA.pem
+    volumes:
+      - ${AI_PATH}:/var/task
+      - ${CA_CERT_PATH}:/etc/ssl/certs/CatoNetworksTrustedRootCA.pem:ro
+    depends_on:
+      localstack:
+        condition: service_healthy
+
+  ai-fmt:
+    <<: *service-defaults
+    build:
+      context: ${AI_PATH}
+      dockerfile: Dockerfile.local-fmt
+    container_name: ${APP_NAME:-plx}-ai-fmt
+    profiles:
+      - ai
+    ports:
+      - "8004:8000"
+    environment:
+      <<: *aws-env
+      SSL_CERT_FILE: /etc/ssl/certs/CatoNetworksTrustedRootCA.pem
+      REQUESTS_CA_BUNDLE: /etc/ssl/certs/CatoNetworksTrustedRootCA.pem
+    volumes:
+      - ${AI_PATH}:/var/task
+      - ${CA_CERT_PATH}:/etc/ssl/certs/CatoNetworksTrustedRootCA.pem:ro
+    depends_on:
+      localstack:
+        condition: service_healthy
+
+  etl-service:
+    <<: *service-defaults
+    build:
+      context: ${ETL_PATH}
+      dockerfile: Dockerfile.local
+    container_name: ${APP_NAME:-plx}-etl
+    profiles:
+      - etl
+    ports:
+      - "8003:8000"
+    environment:
+      <<: *aws-env
+      MONGO_URI: mongodb://${DB_USER:-plx}:${DB_PASS:-plxpass}@mongo:27017/?authSource=admin&retryWrites=false
+      DB_HOST: mongo
+      DB_PORT: "27017"
+      DB_USER: ${DB_USER:-plx}
+      DB_PASS: ${DB_PASS:-plxpass}
+      DB_NAME: ${DB_NAME:-plx}
+      OUTPUT_COLLECTION_NAME: processed_boms
+      SPEC_PRODUCT_COLLECTION_NAME: spec_product
+      SPEC_CUSTOM_ORDER_COLLECTION_NAME: spec_custom_order
+      SPEC_OTHER_PRODUCT_COLLECTION_NAME: spec_other_product
+      SPEC_COMPETITOR_EXACT_COLLECTION_NAME: spec_competitor_exact
+      SPEC_COMPETITOR_PREFIX_COLLECTION_NAME: spec_competitor_prefix
+      SPEC_COMPETITOR_WILDCARD_COLLECTION_NAME: spec_competitor_wildcard
+      ETL_OUTPUT_S3_BUCKET_NAME: ${APP_NAME:-plx}-etl-output-local
+    volumes:
+      - ${ETL_PATH}:/app
+    depends_on:
+      localstack:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+
+  event-dispatcher:
+    build:
+      context: ./services/event-dispatcher
+    container_name: ${APP_NAME:-plx}-event-dispatcher
+    profiles:
+      - etl
+    restart: on-failure
+    environment:
+      <<: *aws-env
+      ANALYSIS_BUCKET: ${APP_NAME:-plx}-analysis-local
+      SQS_QUEUE_NAME: ${APP_NAME:-plx}-s3-analysis-events-local
+      ETL_BATCH_URL: http://etl-service:8000/batch-invoke
+      POLL_INTERVAL_SECONDS: "2"
+    depends_on:
+      localstack:
+        condition: service_healthy
+      etl-service:
+        condition: service_started
+
+volumes:
+  mongo-data:
+  localstack-data:

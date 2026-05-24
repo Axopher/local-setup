@@ -15,7 +15,7 @@
 //
 // Replace these with a mongodump from staging for realistic enrichment.
 
-const db = db.getSiblingDB('plg');
+const db = db.getSiblingDB(process.env['MONGO_INITDB_DATABASE'] || 'plx');
 const SENTINEL = '__LOCAL_STUB__';
 
 const stubs = {
@@ -63,7 +63,6 @@ const stubs = {
 };
 
 for (const [name, doc] of Object.entries(stubs)) {
-  // Replace any prior _stub document; leave real seeded data alone.
   db[name].deleteMany({ _stub: true });
   const realCount = db[name].countDocuments({ _stub: { $ne: true } });
   if (realCount === 0) {

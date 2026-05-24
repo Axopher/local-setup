@@ -1,6 +1,6 @@
-# PLG Local Stack
+# PLX Local Stack
 
-The entire PLG system on your laptop — no AWS account, no DocumentDB, no ECS.
+The entire PLX system on your laptop — no AWS account, no DocumentDB, no ECS.
 
 ---
 
@@ -60,7 +60,7 @@ Open `https://localhost:3000`.
 
 **Option B — API only**
 
-Import [`postman/PLG-Local.postman_collection.json`](postman/PLG-Local.postman_collection.json) and hit **POST /plg — upload BOM**.
+Import [`postman/PLX-Local.postman_collection.json`](postman/PLX-Local.postman_collection.json) and hit **POST /plx — upload BOM**.
 The collection auto-saves `trackingId` so upload → poll is one click.
 
 ### 4 — Verify the pipeline end-to-end
@@ -114,19 +114,19 @@ Spin up only what you need:
 
 ## Testing without a frontend
 
-**Postman** — import [`postman/PLG-Local.postman_collection.json`](postman/PLG-Local.postman_collection.json).
+**Postman** — import [`postman/PLX-Local.postman_collection.json`](postman/PLX-Local.postman_collection.json).
 The collection auto-saves `trackingId` so upload → poll is one click.
 
 
 **curl**
 
 ```bash
-curl -X POST http://localhost:5000/plg \
+curl -X POST http://localhost:5000/plx \
   -H 'X-Auth-Session-Id: example000001-999999' \
   -F 'files=@/path/to/your.csv' \
   -F 'user_data_type=1'
 
-curl 'http://localhost:5000/plg?trackingId=<id>' \
+curl 'http://localhost:5000/plx?trackingId=<id>' \
   -H 'X-Auth-Session-Id: example000001-999999'
 ```
 

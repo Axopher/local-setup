@@ -3,15 +3,17 @@
 # Runs once on LocalStack startup via /etc/localstack/init/ready.d/.
 set -euo pipefail
 
+APP_NAME="${APP_NAME:-plx}"
+
 BUCKETS=(
-  plg-uploads-local
-  plg-analysis-local
-  plg-format-local
-  plg-etl-resources-local
-  plg-etl-output-local
-  plg-error-notify-local
-  plg-lambda-artifacts-local
-  plg-public-resources-local
+  ${APP_NAME}-uploads-local
+  ${APP_NAME}-analysis-local
+  ${APP_NAME}-format-local
+  ${APP_NAME}-etl-resources-local
+  ${APP_NAME}-etl-output-local
+  ${APP_NAME}-error-notify-local
+  ${APP_NAME}-lambda-artifacts-local
+  ${APP_NAME}-public-resources-local
 )
 
 for b in "${BUCKETS[@]}"; do

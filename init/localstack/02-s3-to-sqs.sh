@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Wire plg-analysis-local S3 ObjectCreated events to an SQS queue
+# Wire {APP_NAME}-analysis-local S3 ObjectCreated events to an SQS queue
 # (event-dispatcher then drains that queue and calls ETL over HTTP).
 #
 # This replaces the production flow:
-#     S3 plg-analysis-{env}  ->  EventBridge rule  ->  ECS ETL task
+#     S3 {APP_NAME}-analysis-{env}  ->  EventBridge rule  ->  ECS ETL task
 # with:
-#     S3 plg-analysis-local  ->  SQS queue         ->  event-dispatcher  ->  ETL HTTP
+#     S3 {APP_NAME}-analysis-local  ->  SQS queue         ->  event-dispatcher  ->  ETL HTTP
 set -euo pipefail
 
-QUEUE_NAME="plg-s3-analysis-events-local"
-BUCKET_NAME="plg-analysis-local"
+APP_NAME="${APP_NAME:-plx}"
+QUEUE_NAME="${APP_NAME}-s3-analysis-events-local"
+BUCKET_NAME="${APP_NAME}-analysis-local"
 REGION="ap-northeast-1"
 ACCOUNT_ID="000000000000"
 

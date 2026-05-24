@@ -1,6 +1,7 @@
 SHELL := /bin/bash
+APP_NAME := $(shell grep -m1 '^APP_NAME=' .env 2>/dev/null | cut -d= -f2 || echo plx)
 
-.PHONY: help generate \
+.PHONY: help \
         setup up up-ai up-db up-api up-etl \
         down nuke restart \
         logs ps health smoke \
@@ -48,7 +49,7 @@ logs: ## Tail logs  (svc=<name> for a single service)
 ps: ## List running containers
 	@docker compose --project-directory . --env-file .env \
 	  --profile aws --profile db --profile ai --profile etl --profile api \
-	  -f init/.runtime/stack.yaml ps
+	  ps
 
 health: ## Check all service health endpoints
 	@./scripts/health.sh
@@ -71,12 +72,9 @@ shell-admin: ## bash into admin-api
 mongo-shell: ## Open mongosh in the mongo container
 	@./scripts/shell.sh mongo
 
-generate: ## Regenerate stack configuration
-	@python3 scripts/build_stack.py
-
 awslocal: ## Run an awslocal command  — usage: make awslocal cmd='s3 ls'
 	@[ -n "$(cmd)" ] || { echo "  Usage: make awslocal cmd='s3 ls'"; echo "         make awslocal cmd='sqs list-queues'"; exit 1; }
-	@docker exec plg-localstack awslocal $(cmd)
+	@docker exec $(APP_NAME)-localstack awslocal $(cmd)
 
 buckets-ls: ## List all S3 buckets in localstack
-	@docker exec plg-localstack awslocal s3 ls
+	@docker exec $(APP_NAME)-localstack awslocal s3 ls

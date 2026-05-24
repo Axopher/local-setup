@@ -1,6 +1,6 @@
 """
 Local replacement for the EventBridge rule that triggers the ETL ECS task
-on S3 ObjectCreated events in plg-analysis-*.
+on S3 ObjectCreated events in {APP_NAME}-analysis-*.
 
 Polls a LocalStack SQS queue that S3 notifications are delivered to, then
 POSTs to the ETL service's /batch-invoke endpoint — same end behavior as
