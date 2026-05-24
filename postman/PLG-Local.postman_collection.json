@@ -1,0 +1,204 @@
+{
+  "info": {
+    "name": "PLG Local Stack",
+    "description": "Hits every entry point in the local PLG stack:\n- backend-api (Flask :5000) — the real entry point the FE uses\n- ai-bom / ai-fmt / etl-service / admin-api — direct shortcuts for testing each lambda in isolation\n\nImport this collection in Postman, set the `session_id` collection variable if you want to test under a different user, then run the requests in order.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {"key": "backend_url", "value": "http://localhost:5000", "type": "string"},
+    {"key": "ai_bom_url",  "value": "http://localhost:8002", "type": "string"},
+    {"key": "ai_fmt_url",  "value": "http://localhost:8004", "type": "string"},
+    {"key": "etl_url",     "value": "http://localhost:8003", "type": "string"},
+    {"key": "admin_url",   "value": "http://localhost:8000", "type": "string"},
+    {"key": "session_id",  "value": "example000001-999999", "type": "string"},
+    {"key": "tracking_id", "value": "00000000-0000-0000-0000-000000000000", "type": "string"}
+  ],
+  "item": [
+    {
+      "name": "1. Backend (Flask :5000) — what the frontend hits",
+      "item": [
+        {
+          "name": "GET /user/consents",
+          "request": {
+            "method": "GET",
+            "header": [
+              {"key": "X-Auth-Session-Id", "value": "{{session_id}}"},
+              {"key": "Accept", "value": "application/json"}
+            ],
+            "url": {"raw": "{{backend_url}}/user/consents", "host": ["{{backend_url}}"], "path": ["user", "consents"]}
+          }
+        },
+        {
+          "name": "POST /user/consents (accept terms)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {"key": "X-Auth-Session-Id", "value": "{{session_id}}"},
+              {"key": "Content-Type", "value": "application/json"}
+            ],
+            "body": {"mode": "raw", "raw": "{\"termsAccepted\": true, \"privacyAccepted\": true}"},
+            "url": {"raw": "{{backend_url}}/user/consents", "host": ["{{backend_url}}"], "path": ["user", "consents"]}
+          }
+        },
+        {
+          "name": "POST /plg — upload BOM (CSV)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// Save the returned trackingId for the next request",
+                  "const json = pm.response.json();",
+                  "if (json && json.trackingId) {",
+                  "  pm.collectionVariables.set('tracking_id', json.trackingId);",
+                  "  console.log('saved tracking_id =', json.trackingId);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {"key": "X-Auth-Session-Id", "value": "{{session_id}}"}
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {"key": "files", "type": "file", "src": []},
+                {"key": "user_data_type", "value": "1", "type": "text", "description": "1=iCAD, 2=SolidWorks"}
+              ]
+            },
+            "url": {"raw": "{{backend_url}}/plg", "host": ["{{backend_url}}"], "path": ["plg"]},
+            "description": "Pick a CSV in the 'files' field. After upload, the response contains a trackingId — the test script saves it to {{tracking_id}} for the next request."
+          }
+        },
+        {
+          "name": "GET /plg?trackingId=... — check analysis result",
+          "request": {
+            "method": "GET",
+            "header": [
+              {"key": "X-Auth-Session-Id", "value": "{{session_id}}"}
+            ],
+            "url": {
+              "raw": "{{backend_url}}/plg?trackingId={{tracking_id}}",
+              "host": ["{{backend_url}}"],
+              "path": ["plg"],
+              "query": [{"key": "trackingId", "value": "{{tracking_id}}"}]
+            },
+            "description": "Poll this after uploading. Returns 202 while ai-bom is still processing; 200 + result when done."
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. AI BOM (:8002) — direct lambda call",
+      "item": [
+        {
+          "name": "GET /healthz",
+          "request": {
+            "method": "GET",
+            "url": {"raw": "{{ai_bom_url}}/healthz", "host": ["{{ai_bom_url}}"], "path": ["healthz"]}
+          }
+        },
+        {
+          "name": "POST /lambda-invoke — direct AI run",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"stage\": \"local\",\n  \"bucket_name\": \"plg-uploads-local\",\n  \"object_key\": \"local/TEST_USER/sample.csv\",\n  \"file_name\": \"sample.csv\",\n  \"customer_code\": \"TEST\",\n  \"user_code\": \"USER\",\n  \"tracking_id\": \"smoke-001\",\n  \"user_data_type\": 1\n}"
+            },
+            "url": {"raw": "{{ai_bom_url}}/lambda-invoke", "host": ["{{ai_bom_url}}"], "path": ["lambda-invoke"]},
+            "description": "Skips backend-api entirely. Pre-condition: an object at s3://plg-uploads-local/local/TEST_USER/sample.csv (drop one via `make awslocal cmd='s3 cp ...'`)."
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. AI Custom Format (:8004) — direct lambda call",
+      "item": [
+        {
+          "name": "GET /healthz",
+          "request": {
+            "method": "GET",
+            "url": {"raw": "{{ai_fmt_url}}/healthz", "host": ["{{ai_fmt_url}}"], "path": ["healthz"]}
+          }
+        },
+        {
+          "name": "POST /lambda-invoke",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"import_s3_bucket\": \"plg-uploads-local\",\n  \"import_s3_key\": \"local/custom/sample.xlsx\",\n  \"export_s3_bucket\": \"plg-analysis-local\",\n  \"export_s3_key\": \"local/custom/sample.json\"\n}"
+            },
+            "url": {"raw": "{{ai_fmt_url}}/lambda-invoke", "host": ["{{ai_fmt_url}}"], "path": ["lambda-invoke"]}
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. ETL (:8003) — direct lambda + batch",
+      "item": [
+        {
+          "name": "GET /healthz",
+          "request": {
+            "method": "GET",
+            "url": {"raw": "{{etl_url}}/healthz", "host": ["{{etl_url}}"], "path": ["healthz"]}
+          }
+        },
+        {
+          "name": "POST /lambda-invoke — sync part-number recheck",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {"mode": "raw", "raw": "{\"part_number\": \"M3X10\"}"},
+            "url": {"raw": "{{etl_url}}/lambda-invoke", "host": ["{{etl_url}}"], "path": ["lambda-invoke"]}
+          }
+        },
+        {
+          "name": "POST /batch-invoke — manual ETL run on an existing S3 object",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bucket_name\": \"plg-analysis-local\",\n  \"object_key\": \"local/TEST_USER/smoke-001/sample.json\"\n}"
+            },
+            "url": {"raw": "{{etl_url}}/batch-invoke", "host": ["{{etl_url}}"], "path": ["batch-invoke"]},
+            "description": "Normally triggered automatically by event-dispatcher when ai-bom uploads to plg-analysis-local. Use this to test ETL without re-running the AI step."
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Admin API (:8000) — FastAPI / has Swagger at /docs",
+      "item": [
+        {
+          "name": "GET /docs (open in browser)",
+          "request": {
+            "method": "GET",
+            "url": {"raw": "{{admin_url}}/docs", "host": ["{{admin_url}}"], "path": ["docs"]},
+            "description": "FastAPI's auto-generated Swagger UI. Open in browser for full admin API explorer."
+          }
+        },
+        {
+          "name": "POST /event/file-upload (record upload event)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filename\": \"sample.csv\",\n  \"customerCode\": \"TEST\",\n  \"userCode\": \"USER\",\n  \"trackingId\": \"smoke-001\"\n}"
+            },
+            "url": {"raw": "{{admin_url}}/event/file-upload", "host": ["{{admin_url}}"], "path": ["event", "file-upload"]}
+          }
+        }
+      ]
+    }
+  ]
+}

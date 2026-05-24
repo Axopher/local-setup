@@ -1,0 +1,25 @@
+name: plg-local
+
+x-service-defaults: &service-defaults
+  restart: unless-stopped
+  env_file:
+    - ./.env
+    
+  profiles:
+    - default
+
+x-aws-env: &aws-env
+  AWS_ACCESS_KEY_ID: test
+  AWS_SECRET_ACCESS_KEY: test
+  AWS_DEFAULT_REGION: ap-northeast-1
+  AWS_REGION: ap-northeast-1
+  AWS_ENDPOINT_URL: http://localstack:4566
+
+x-common-health: &common-health
+  interval: 5s
+  timeout: 5s
+  retries: 20
+
+volumes:
+  mongo-data:
+  localstack-data:

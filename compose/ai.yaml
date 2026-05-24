@@ -1,0 +1,59 @@
+services:
+  ai-bom:
+    <<: *service-defaults
+
+    build:
+      context: ${AI_PATH}
+      dockerfile: Dockerfile.local-bom
+
+    container_name: plg-ai-bom
+
+    profiles: 
+      - ai
+
+    ports:
+      - "8002:8000"
+
+    environment:
+      <<: *aws-env
+      BOM_UPLOAD_S3_AFTER_ANALYSIS_BUCKET_NAME: plg-analysis-local
+      BOM_UPLOAD_S3_AFTER_ANALYSIS_BUCKET_NAME_DEV: plg-analysis-local
+      SSL_CERT_FILE: /etc/ssl/certs/CatoNetworksTrustedRootCA.pem
+      REQUESTS_CA_BUNDLE: /etc/ssl/certs/CatoNetworksTrustedRootCA.pem
+
+    volumes:
+      - ${AI_PATH}:/var/task
+      - ${CA_CERT_PATH}:/etc/ssl/certs/CatoNetworksTrustedRootCA.pem:ro
+
+    depends_on:
+      localstack:
+        condition: service_healthy
+
+  ai-fmt:
+    <<: *service-defaults
+
+    build:
+      context: ${AI_PATH}
+      dockerfile: Dockerfile.local-fmt
+
+    container_name: plg-ai-fmt
+
+    profiles: 
+      - ai
+      
+    ports:
+      - "8004:8000"
+
+    environment:
+      <<: *aws-env
+
+      SSL_CERT_FILE: /etc/ssl/certs/CatoNetworksTrustedRootCA.pem
+      REQUESTS_CA_BUNDLE: /etc/ssl/certs/CatoNetworksTrustedRootCA.pem
+
+    volumes:
+      - ${AI_PATH}:/var/task
+      - ${CA_CERT_PATH}:/etc/ssl/certs/CatoNetworksTrustedRootCA.pem:ro
+
+    depends_on:
+      localstack:
+        condition: service_healthy

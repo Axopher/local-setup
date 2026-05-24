@@ -1,0 +1,37 @@
+services:
+  localstack:
+    <<: *service-defaults
+
+    image: localstack/localstack:3.8
+    container_name: plg-localstack
+
+    profiles:
+      - aws
+
+    ports:
+      - "4566:4566"
+
+    environment:
+      SERVICES: s3,sqs,logs,events
+      DEBUG: "0"
+      PERSISTENCE: "1"
+      AWS_DEFAULT_REGION: ap-northeast-1
+      DISABLE_CORS_CHECKS: "1"
+      EAGER_SERVICE_LOADING: "1"
+
+    volumes:
+      - localstack-data:/var/lib/localstack
+      - ./init/localstack:/etc/localstack/init/ready.d
+
+    healthcheck:
+      test: ["CMD-SHELL", "awslocal s3 ls > /dev/null 2>&1"]
+      << : *common-health
+
+  mock-webhook:
+    <<: *service-defaults
+
+    image: kennethreitz/httpbin
+    container_name: plg-mock-webhook
+
+    profiles:
+      - aws
